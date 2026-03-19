@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+python-dotenv
+google-genai
+pinecone
+httpx
+PyPDF2
+python-docx
+python-multipart

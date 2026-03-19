@@ -1,0 +1,15 @@
+.env
+__pycache__/
+*.pyc
+data/
+venv/
+.venv/
+uploads/
+*.egg-info/
+dist/
+build/
+.DS_Store
+static/images/
+upload_batch.py
+tag_diagrams.py
+tag_diagrams_v2.py

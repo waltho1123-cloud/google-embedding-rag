@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RAG Assistant</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+    body { font-family: 'Inter', sans-serif; }
+    .chat-container { height: calc(100vh - 64px); }
+    .messages { scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
+    .messages::-webkit-scrollbar { width: 6px; }
+    .messages::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+    .prose { max-width: none; }
+    .prose pre { background: #1e293b; color: #e2e8f0; padding: 1rem; border-radius: 0.5rem; overflow-x: auto; }
+    .prose code { background: #f1f5f9; padding: 0.125rem 0.375rem; border-radius: 0.25rem; font-size: 0.875rem; }
+    .prose pre code { background: none; padding: 0; }
+    .drop-zone.dragover { border-color: #6366f1; background: #eef2ff; }
+    @keyframes pulse-dot { 0%, 80%, 100% { transform: scale(0); } 40% { transform: scale(1); } }
+    .typing-dot { animation: pulse-dot 1.4s infinite ease-in-out both; }
+    .typing-dot:nth-child(2) { animation-delay: 0.16s; }
+    .typing-dot:nth-child(3) { animation-delay: 0.32s; }
+  </style>
+</head>
+<body class="bg-gray-50 text-gray-900">
+
+  <!-- Header -->
+  <header class="h-16 bg-white border-b border-gray-200 flex items-center px-6 shadow-sm">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center">
+        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+        </svg>
+      </div>
+      <h1 class="text-lg font-semibold text-gray-800">RAG Assistant</h1>
+    </div>
+    <div class="ml-auto flex items-center gap-3">
+      <span id="statsDisplay" class="text-sm text-gray-500"></span>
+    </div>
+  </header>
+
+  <!-- Main Layout -->
+  <div class="chat-container flex">
+
+    <!-- Sidebar -->
+    <aside class="w-80 bg-white border-r border-gray-200 flex flex-col">
+      <div class="p-4 border-b border-gray-100">
+        <h2 class="text-sm font-semibold text-gray-600 uppercase tracking-wider mb-3">Upload Documents</h2>
+
+        <!-- Drop Zone -->
+        <div id="dropZone" class="drop-zone border-2 border-dashed border-gray-300 rounded-xl p-6 text-center cursor-pointer hover:border-indigo-400 hover:bg-indigo-50/50 transition-all">
+          <svg class="w-8 h-8 mx-auto text-gray-400 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+          </svg>
+          <p class="text-sm text-gray-500">Drag & drop or <span class="text-indigo-600 font-medium">click to upload</span></p>
+          <p class="text-xs text-gray-400 mt-1">PDF, DOCX, TXT, MD, CSV, JSON</p>
+          <input id="fileInput" type="file" class="hidden" multiple accept=".pdf,.docx,.doc,.txt,.md,.csv,.json,.py,.js,.ts,.html,.css" />
+        </div>
+
+        <!-- Upload Progress -->
+        <div id="uploadProgress" class="hidden mt-3">
+          <div class="flex items-center gap-2 text-sm text-indigo-600">
+            <svg class="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+            </svg>
+            <span id="uploadStatus">Uploading...</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- File List -->
+      <div class="flex-1 overflow-y-auto p-4">
+        <h2 class="text-sm font-semibold text-gray-600 uppercase tracking-wider mb-3">Documents</h2>
+        <div id="fileList" class="space-y-2">
+          <p class="text-sm text-gray-400 italic">No documents uploaded yet</p>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Chat Area -->
+    <main class="flex-1 flex flex-col">
+
+      <!-- Messages -->
+      <div id="messages" class="messages flex-1 overflow-y-auto p-6 space-y-4">
+        <div class="flex justify-center">
+          <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-8 max-w-lg text-center">
+            <div class="w-12 h-12 bg-indigo-100 rounded-xl flex items-center justify-center mx-auto mb-4">
+              <svg class="w-6 h-6 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+              </svg>
+            </div>
+            <h3 class="text-lg font-semibold text-gray-800 mb-2">Welcome to RAG Assistant</h3>
+            <p class="text-sm text-gray-500">Upload your documents on the left, then ask questions about them here. Powered by Google Embedding 2 + Pinecone + OpenRouter.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Input Area -->
+      <div class="border-t border-gray-200 bg-white p-4">
+        <form id="chatForm" class="flex gap-3 max-w-4xl mx-auto">
+          <input
+            id="chatInput"
+            type="text"
+            placeholder="Ask a question about your documents..."
+            class="flex-1 px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm"
+            autocomplete="off"
+          />
+          <button
+            type="submit"
+            id="sendBtn"
+            class="px-6 py-3 bg-indigo-600 text-white rounded-xl font-medium text-sm hover:bg-indigo-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Send
+          </button>
+        </form>
+      </div>
+    </main>
+  </div>
+
+<script>
+const messagesEl = document.getElementById('messages');
+const chatForm = document.getElementById('chatForm');
+const chatInput = document.getElementById('chatInput');
+const sendBtn = document.getElementById('sendBtn');
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+const fileList = document.getElementById('fileList');
+const uploadProgress = document.getElementById('uploadProgress');
+const uploadStatus = document.getElementById('uploadStatus');
+const statsDisplay = document.getElementById('statsDisplay');
+
+let chatHistory = [];
+
+// ── File Upload ───────────────────────────────────────
+
+dropZone.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropZone.classList.remove('dragover');
+  handleFiles(e.dataTransfer.files);
+});
+fileInput.addEventListener('change', () => handleFiles(fileInput.files));
+
+async function handleFiles(files) {
+  for (const file of files) {
+    await uploadFile(file);
+  }
+  fileInput.value = '';
+  loadFiles();
+  loadStats();
+}
+
+async function uploadFile(file) {
+  uploadProgress.classList.remove('hidden');
+  uploadStatus.textContent = `Uploading ${file.name}...`;
+
+  const formData = new FormData();
+  formData.append('file', file);
+
+  try {
+    const res = await fetch('/api/upload', { method: 'POST', body: formData });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Upload failed');
+    uploadStatus.textContent = `${file.name} uploaded (${data.chunks} chunks)`;
+    setTimeout(() => uploadProgress.classList.add('hidden'), 2000);
+  } catch (err) {
+    uploadStatus.textContent = `Error: ${err.message}`;
+    uploadStatus.classList.add('text-red-500');
+    setTimeout(() => {
+      uploadProgress.classList.add('hidden');
+      uploadStatus.classList.remove('text-red-500');
+    }, 3000);
+  }
+}
+
+async function loadFiles() {
+  try {
+    const res = await fetch('/api/files');
+    const files = await res.json();
+    const names = Object.keys(files);
+    if (names.length === 0) {
+      fileList.innerHTML = '<p class="text-sm text-gray-400 italic">No documents uploaded yet</p>';
+      return;
+    }
+    fileList.innerHTML = names.map(name => {
+      const info = files[name];
+      const ext = name.split('.').pop().toUpperCase();
+      return `
+        <div class="flex items-center gap-2 p-2 rounded-lg hover:bg-gray-50 group">
+          <div class="w-8 h-8 rounded-lg bg-indigo-50 flex items-center justify-center flex-shrink-0">
+            <span class="text-[10px] font-bold text-indigo-600">${ext}</span>
+          </div>
+          <div class="flex-1 min-w-0">
+            <p class="text-sm font-medium text-gray-700 truncate">${name}</p>
+            <p class="text-xs text-gray-400">${info.chunks} chunks</p>
+          </div>
+          <button onclick="deleteFile('${name}')" class="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-red-500 transition-all" title="Delete">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+          </button>
+        </div>`;
+    }).join('');
+  } catch (e) {
+    console.error('Failed to load files:', e);
+  }
+}
+
+async function deleteFile(filename) {
+  if (!confirm(`Delete "${filename}" from vector database?`)) return;
+  try {
+    await fetch(`/api/files/${encodeURIComponent(filename)}`, { method: 'DELETE' });
+    loadFiles();
+    loadStats();
+  } catch (e) {
+    console.error('Delete failed:', e);
+  }
+}
+
+async function loadStats() {
+  try {
+    const res = await fetch('/api/stats');
+    const data = await res.json();
+    statsDisplay.textContent = `${data.total_vectors} vectors`;
+  } catch (e) {
+    statsDisplay.textContent = '';
+  }
+}
+
+// ── Chat ──────────────────────────────────────────────
+
+chatForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const message = chatInput.value.trim();
+  if (!message) return;
+
+  chatInput.value = '';
+  sendBtn.disabled = true;
+
+  // Add user message
+  appendMessage('user', message);
+  chatHistory.push({ role: 'user', content: message });
+
+  // Add AI placeholder
+  const aiMsgEl = appendMessage('assistant', '');
+  const contentEl = aiMsgEl.querySelector('.msg-content');
+  const sourcesEl = aiMsgEl.querySelector('.msg-sources');
+
+  // Show typing indicator
+  contentEl.innerHTML = `
+    <div class="flex items-center gap-1 py-1">
+      <div class="typing-dot w-2 h-2 bg-gray-400 rounded-full"></div>
+      <div class="typing-dot w-2 h-2 bg-gray-400 rounded-full"></div>
+      <div class="typing-dot w-2 h-2 bg-gray-400 rounded-full"></div>
+    </div>`;
+
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message, history: chatHistory.slice(-10) }),
+    });
+
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || 'Chat request failed');
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let fullContent = '';
+    let sources = [];
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        const raw = line.slice(6).trim();
+        if (!raw || raw === '[DONE]') continue;
+
+        try {
+          const data = JSON.parse(raw);
+          if (data.type === 'sources') {
+            sources = data.sources || [];
+          } else if (data.type === 'content') {
+            fullContent += data.content;
+            contentEl.innerHTML = marked.parse(fullContent);
+          } else if (data.type === 'error') {
+            contentEl.innerHTML = `<p class="text-red-500">Error: ${data.error}</p>`;
+          }
+        } catch (parseErr) {
+          continue;
+        }
+      }
+    }
+
+    // Render page images only (no technical source tags)
+    if (sources.length > 0) {
+      const imageUrls = [...new Set(sources.filter(s => s.image_url).map(s => s.image_url))];
+      if (imageUrls.length > 0) {
+        const imageHtml = imageUrls.map(url => {
+          const page = sources.find(s => s.image_url === url);
+          const label = page ? `Page ${page.page}` : '';
+          return `<div class="mt-2">
+            <p class="text-xs text-gray-400 mb-1">${label}</p>
+            <img src="${url}" alt="${label}" class="rounded-lg border border-gray-200 max-w-full cursor-pointer hover:shadow-lg transition-shadow" style="max-height: 400px;" onclick="openImageModal('${url}', '${label}')" />
+          </div>`;
+        }).join('');
+        sourcesEl.innerHTML = imageHtml;
+      }
+    }
+
+    chatHistory.push({ role: 'assistant', content: fullContent });
+  } catch (err) {
+    contentEl.innerHTML = `<p class="text-red-500">Error: ${err.message}</p>`;
+  }
+
+  sendBtn.disabled = false;
+  chatInput.focus();
+});
+
+function appendMessage(role, content) {
+  // Remove welcome message on first chat
+  const welcome = messagesEl.querySelector('.flex.justify-center');
+  if (welcome) welcome.remove();
+
+  const wrapper = document.createElement('div');
+  wrapper.className = `flex ${role === 'user' ? 'justify-end' : 'justify-start'}`;
+
+  const isUser = role === 'user';
+  wrapper.innerHTML = `
+    <div class="max-w-2xl ${isUser ? 'bg-indigo-600 text-white' : 'bg-white border border-gray-100 shadow-sm'} rounded-2xl px-5 py-3 ${isUser ? '' : 'prose prose-sm'}">
+      <div class="msg-content">${isUser ? escapeHtml(content) : (content ? marked.parse(content) : '')}</div>
+      <div class="msg-sources"></div>
+    </div>`;
+
+  messagesEl.appendChild(wrapper);
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+  return wrapper;
+}
+
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
+// ── Image Modal ───────────────────────────────────────
+
+function openImageModal(url, label) {
+  const modal = document.createElement('div');
+  modal.className = 'fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4';
+  modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+  modal.innerHTML = `
+    <div class="relative max-w-5xl max-h-[90vh] overflow-auto bg-white rounded-xl shadow-2xl">
+      <div class="sticky top-0 flex items-center justify-between px-4 py-2 bg-white border-b border-gray-100 rounded-t-xl">
+        <span class="text-sm font-medium text-gray-600">${label}</span>
+        <button onclick="this.closest('.fixed').remove()" class="text-gray-400 hover:text-gray-600">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+        </button>
+      </div>
+      <img src="${url}" alt="${label}" class="w-full" />
+    </div>`;
+  document.body.appendChild(modal);
+}
+
+// ── Init ──────────────────────────────────────────────
+loadFiles();
+loadStats();
+</script>
+</body>
+</html>
